@@ -62,32 +62,102 @@ export function NotificationsPopover({ currentUser }: NotificationsPopoverProps)
   const [unreadCount, setUnreadCount] = useState(0);
   const [isPending, startTransition] = useTransition();
   const popoverRef = useRef<HTMLDivElement>(null);
+  const seenIdsRef = useRef<Set<string>>(new Set());
+  const hasLoadedRef = useRef(false);
 
-  // 1. Initial Load of Notifications via GET API route (never triggers Server Action page revalidation)
-  const fetchNotifications = useCallback(async () => {
-    if (!currentUserId) return;
-    try {
-      const res = await fetch("/api/notifications");
-      if (res.ok) {
-        const data = await res.json();
-        setNotifications(data.notifications || []);
-        setUnreadCount(data.unreadCount ?? 0);
-      }
-    } catch (err) {
-      console.error("Failed to fetch notifications:", err);
+  const triggerNotificationFeedback = useCallback((data: NotificationItem) => {
+    playChime(data.type);
+
+    if (data.type === "APPROVAL") {
+      toast.success(data.title, {
+        description: data.message,
+        duration: 6000,
+      });
+    } else if (data.type === "REJECTION") {
+      toast.error(data.title, {
+        description: data.message,
+        duration: 7000,
+      });
+    } else {
+      toast.info(data.title, {
+        description: data.message,
+        duration: 5000,
+      });
     }
-  }, [currentUserId]);
+  }, []);
+
+  // 1. Load notifications via GET API route (with deduplicated toast feedback on background polls)
+  const fetchNotifications = useCallback(
+    async (notifyNew = false) => {
+      if (!currentUserId) return;
+      try {
+        const res = await fetch("/api/notifications", { cache: "no-store" });
+        if (res.ok) {
+          const data = await res.json();
+          const fetched: NotificationItem[] = data.notifications || [];
+
+          if (notifyNew && hasLoadedRef.current) {
+            const newlyArrived = fetched.filter(
+              (item) => !item.isRead && !seenIdsRef.current.has(item.id)
+            );
+            for (const item of newlyArrived.slice(0, 3)) {
+              triggerNotificationFeedback(item);
+            }
+          }
+
+          for (const item of fetched) {
+            seenIdsRef.current.add(item.id);
+          }
+          hasLoadedRef.current = true;
+
+          setNotifications(fetched);
+          setUnreadCount(data.unreadCount ?? 0);
+        }
+      } catch (err) {
+        console.error("Failed to fetch notifications:", err);
+      }
+    },
+    [currentUserId, triggerNotificationFeedback]
+  );
 
   useEffect(() => {
-    fetchNotifications();
+    seenIdsRef.current.clear();
+    hasLoadedRef.current = false;
+    fetchNotifications(false);
   }, [fetchNotifications]);
 
   // Re-fetch latest notifications when popover is opened
   useEffect(() => {
     if (isOpen) {
-      fetchNotifications();
+      fetchNotifications(false);
     }
   }, [isOpen, fetchNotifications]);
+
+  // Lightweight polling fallback for serverless environments (e.g. Vercel without Redis)
+  useEffect(() => {
+    if (!currentUserId) return;
+
+    const pollInterval = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        fetchNotifications(true);
+      }
+    }, 15000);
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === "visible") {
+        fetchNotifications(true);
+      }
+    };
+
+    window.addEventListener("focus", handleVisibilityOrFocus);
+    document.addEventListener("visibilitychange", handleVisibilityOrFocus);
+
+    return () => {
+      clearInterval(pollInterval);
+      window.removeEventListener("focus", handleVisibilityOrFocus);
+      document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
+    };
+  }, [currentUserId, fetchNotifications]);
 
   // Synchronize with sidebar and other components
   useEffect(() => {
@@ -113,26 +183,12 @@ export function NotificationsPopover({ currentUser }: NotificationsPopoverProps)
           try {
             const data: NotificationItem = JSON.parse(event.data);
 
-            // Audio notification chime (synthesized via Web Audio API, no external asset needed)
-            playChime(data.type);
-
-            // Pop interactive toast immediately
-            if (data.type === "APPROVAL") {
-              toast.success(data.title, {
-                description: data.message,
-                duration: 6000,
-              });
-            } else if (data.type === "REJECTION") {
-              toast.error(data.title, {
-                description: data.message,
-                duration: 7000,
-              });
-            } else {
-              toast.info(data.title, {
-                description: data.message,
-                duration: 5000,
-              });
+            if (seenIdsRef.current.has(data.id)) {
+              return;
             }
+            seenIdsRef.current.add(data.id);
+
+            triggerNotificationFeedback(data);
 
             // Update local state without full reload
             setNotifications((prev) => [data, ...prev.filter((n) => n.id !== data.id)]);
@@ -147,8 +203,8 @@ export function NotificationsPopover({ currentUser }: NotificationsPopoverProps)
             eventSource.close();
             eventSource = null;
           }
-          // Exponential backoff reconnect
-          reconnectTimer = setTimeout(connectSSE, 5000);
+          // Reconnect after backoff (polling fallback covers any brief reconnect gap)
+          reconnectTimer = setTimeout(connectSSE, 10000);
         };
       } catch (err) {
         console.error("SSE connection error:", err);
@@ -161,7 +217,7 @@ export function NotificationsPopover({ currentUser }: NotificationsPopoverProps)
       if (eventSource) eventSource.close();
       if (reconnectTimer) clearTimeout(reconnectTimer);
     };
-  }, [currentUserId]);
+  }, [currentUserId, triggerNotificationFeedback]);
 
   // 3. Click outside listener to dismiss popover
   useEffect(() => {

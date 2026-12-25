@@ -116,7 +116,22 @@ export async function getCurrentUser(): Promise<SafeUser | null> {
     });
 
     return user;
-  } catch {
+  } catch (err) {
+    // Re-throw Next.js internal dynamic rendering / navigation signals
+    if (
+      typeof err === "object" &&
+      err !== null &&
+      "digest" in err &&
+      typeof (err as { digest?: unknown }).digest === "string"
+    ) {
+      throw err;
+    }
+
+    // Only allow fallback auth during automated tests, never in production
+    if (process.env.NODE_ENV === "production" || !process.env.TEST_AUTH_AS) {
+      return null;
+    }
+
     // Fallback when called outside active Next.js request context (e.g. test runner)
     try {
       if (process.env.TEST_AUTH_AS === "NONE") {

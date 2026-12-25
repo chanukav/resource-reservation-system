@@ -7,6 +7,8 @@ import { ActivityReservationItem } from "@/components/reservation-activity-table
 import { UpcomingBookingItem } from "@/components/upcoming-bookings-widget";
 import { formatOrgDateYYYYMMDD } from "@/lib/date-utils";
 
+export const dynamic = "force-dynamic";
+
 export default async function HomePage() {
   const currentUser = await getCurrentUser();
 

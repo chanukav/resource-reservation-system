@@ -13,6 +13,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { LottiePlayer } from "@/components/ui/lottie-player";
 
+export const dynamic = "force-dynamic";
+
 export const metadata = {
   title: "Admin Management Hub | PrimeWave Reserve",
   description: "Enterprise administration console for managing reservations, resources, and user accounts.",

@@ -4,6 +4,8 @@ import { getCurrentUser } from "@/lib/auth";
 import { Loader2 } from "lucide-react";
 import { AnimatedAuthBackground } from "@/components/ui/animated-auth-background";
 
+export const dynamic = "force-dynamic";
+
 export const metadata = {
   title: "Sign In | PrimeWave Reserve",
   description: "Sign in to PrimeWave Reserve resource management platform.",

@@ -30,62 +30,63 @@ if (process.env.NODE_ENV !== "production") {
   globalPubSub.memoryBus = memoryBus;
 }
 
-const REDIS_URL = process.env.REDIS_URL || "redis://localhost:6379";
+const REDIS_URL = process.env.REDIS_URL?.trim();
 
 let publisher: Redis | null = null;
 let subscriber: Redis | null = null;
 let redisAvailable = false;
 
-try {
-  publisher = new Redis(REDIS_URL, {
-    maxRetriesPerRequest: 1,
-    retryStrategy(times) {
-      if (times > 3) return null; // stop reconnecting after 3 attempts if offline
-      return Math.min(times * 200, 1000);
-    },
-    enableOfflineQueue: false,
-    lazyConnect: true,
-  });
+if (REDIS_URL) {
+  try {
+    publisher = new Redis(REDIS_URL, {
+      maxRetriesPerRequest: 1,
+      retryStrategy(times) {
+        if (times > 3) return null; // stop reconnecting after 3 attempts if offline
+        return Math.min(times * 200, 1000);
+      },
+      enableOfflineQueue: false,
+      lazyConnect: true,
+    });
 
-  subscriber = new Redis(REDIS_URL, {
-    maxRetriesPerRequest: 1,
-    retryStrategy(times) {
-      if (times > 3) return null;
-      return Math.min(times * 200, 1000);
-    },
-    enableOfflineQueue: false,
-    lazyConnect: true,
-  });
+    subscriber = new Redis(REDIS_URL, {
+      maxRetriesPerRequest: 1,
+      retryStrategy(times) {
+        if (times > 3) return null;
+        return Math.min(times * 200, 1000);
+      },
+      enableOfflineQueue: false,
+      lazyConnect: true,
+    });
 
-  publisher.on("connect", () => {
-    redisAvailable = true;
-    globalPubSub.isRedisConnected = true;
-    console.log(" [Redis PubSub] Connected to Redis Publisher successfully.");
-  });
+    publisher.on("connect", () => {
+      redisAvailable = true;
+      globalPubSub.isRedisConnected = true;
+      console.log(" [Redis PubSub] Connected to Redis Publisher successfully.");
+    });
 
-  subscriber.on("connect", () => {
-    console.log(" [Redis PubSub] Connected to Redis Subscriber successfully.");
-  });
+    subscriber.on("connect", () => {
+      console.log(" [Redis PubSub] Connected to Redis Subscriber successfully.");
+    });
 
-  publisher.on("error", (err) => {
+    publisher.on("error", () => {
+      redisAvailable = false;
+      globalPubSub.isRedisConnected = false;
+    });
+
+    subscriber.on("error", () => {
+      redisAvailable = false;
+    });
+
+    // Attempt initial connect asynchronously
+    publisher.connect().catch(() => {
+      redisAvailable = false;
+    });
+    subscriber.connect().catch(() => {
+      redisAvailable = false;
+    });
+  } catch {
     redisAvailable = false;
-    globalPubSub.isRedisConnected = false;
-    // Suppress unhandled connection errors when local Redis server is absent
-  });
-
-  subscriber.on("error", (err) => {
-    redisAvailable = false;
-  });
-
-  // Attempt initial connect asynchronously
-  publisher.connect().catch(() => {
-    redisAvailable = false;
-  });
-  subscriber.connect().catch(() => {
-    redisAvailable = false;
-  });
-} catch {
-  redisAvailable = false;
+  }
 }
 
 // Handle Redis messages and forward to memory bus subscribers
