@@ -273,7 +273,7 @@ export function DashboardShell({
   };
 
   const isLoginPage = pathname === "/login";
-  if (isLoginPage) {
+  if (isLoginPage || !currentUser) {
     return (
       <div className="relative h-full w-full overflow-y-auto bg-[#f0f3f8] dark:bg-[#0c1017] p-4 sm:p-6 lg:p-8 flex items-center justify-center">
         {children}
